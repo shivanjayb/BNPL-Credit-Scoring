@@ -1,16 +1,12 @@
-# BNPL Credit Scoring API (LazyPay-style)
+# BNPL Credit Scoring
 
-Real-time Buy Now Pay Later credit decisioning: a merchant sends a phone number
-and purchase amount at checkout, the platform builds customer features, runs an
-ML credit model, and returns approve/decline with a limit and repayment plan —
-p99 well under 100ms.
+A buy now, pay later decisioning prototype that lets a merchant send a checkout application to an API and receive a decision with an explanation and, where applicable, a limit and repayment schedule.
 
-```
-Merchant checkout → FastAPI /score → Feature layer → Redis cache
-                  → ML model (gradient boosting) → Decision engine → Response
-                                                       ↓
-                                             React admin dashboard
-```
+## How it works
+
+FastAPI validates the checkout request and builds the model inputs. The feature layer uses Redis when configured. The model estimates risk, and a separate decision layer applies approval and offer rules. The dashboard exercises the API and the load harness records observed latency.
+
+The separation between features, model scoring and decision policy makes it possible to inspect or change one stage independently. The bundled workflow is intended for development and demonstration. Synthetic-data and local benchmark results describe the demonstration configuration.
 
 ## Layout
 
@@ -82,7 +78,7 @@ cd frontend && npm install && npm run dev   # http://localhost:5173
 ./.venv/bin/python benchmarks/loadtest.py --requests 3000 --concurrency 20
 ```
 
-Measured on this machine (M-series Mac, single uvicorn worker, in-memory cache):
+The project’s previously recorded local benchmark used an M-series Mac, a single Uvicorn worker and an in-memory cache:
 p50 ≈ 36ms · p95 ≈ 44ms · p99 ≈ 53ms end-to-end at ~540 req/s — passing both
 the <100ms target and the <80ms stretch goal. Server-side processing is ~1-2ms
 per request; the rest is client-side queueing at high concurrency.
