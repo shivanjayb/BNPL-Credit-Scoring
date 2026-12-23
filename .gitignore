@@ -5,3 +5,4 @@ ml/data/*.csv
 ml/artifacts/*.joblib
 .DS_Store
 dist/
+/data/
