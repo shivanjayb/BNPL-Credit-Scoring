@@ -39,10 +39,12 @@ export default function Model() {
   return (
     <>
       <h1>Model</h1>
-      {synthetic && (
-        <p className="notice">Trained on synthetic data, so these results are not evidence of
-          real-world accuracy. Add the Kaggle dataset and retrain before relying on them.</p>
-      )}
+      <p className="notice">{synthetic
+        ? `Trained on synthetic data, so these results are not evidence of real-world accuracy.
+          Add the Kaggle dataset and retrain before relying on them.`
+        : `Trained and tested on real US borrowers from 2011. Customer histories in this app are
+          still generated, so these results do not show how well it would score your customers.`}
+      </p>
       <Figures items={[
         { label: 'Model in use', value: MODEL[live.name] ?? live.name },
         { label: 'ROC AUC', value: live.roc_auc, note: '0.5 is guessing, 1 is perfect' },

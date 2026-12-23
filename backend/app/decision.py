@@ -7,10 +7,14 @@ picks a repayment plan with a dated schedule.
 
 from __future__ import annotations
 
+import math
 from datetime import date, timedelta
 
 MAX_LIMIT = 10_000.0
 APPROVAL_SCORE_CUTOFF = 620
+# The highest chance of default that still scores the cutoff. Lower is stricter.
+CUTOFF_DEFAULT_RISK = 0.20
+POINTS_TO_HALVE_ODDS = 50
 MAX_AMOUNT_TO_INCOME = 0.5
 MAX_DEVICE_RISK = 0.6
 
@@ -35,8 +39,19 @@ def rupees(v: float) -> str:
 
 
 def probability_to_score(p_default: float) -> int:
-    """Map default probability to a 300-900 bureau-style score."""
-    return int(round(900 - 600 * min(max(p_default, 0.0), 1.0)))
+    """Map default probability to a 300-900 bureau-style score.
+
+    Works on the odds of default, as bureau scores do: every 50 points up halves
+    them. Most customers have a low chance of default, so a straight-line mapping
+    would crowd nearly everyone into the top of the range.
+    """
+    def log_odds(p: float) -> float:
+        return math.log(p / (1 - p))
+
+    p = min(max(p_default, 1e-6), 1 - 1e-6)
+    halvings = (log_odds(CUTOFF_DEFAULT_RISK) - log_odds(p)) / math.log(2)
+    score = APPROVAL_SCORE_CUTOFF + POINTS_TO_HALVE_ODDS * halvings
+    return int(round(min(max(score, 300), 900)))
 
 
 def credit_limit(score: int, profile: dict) -> float:
@@ -167,9 +182,8 @@ def decide(p_default: float, amount: float, profile: dict, ctx: dict, *,
     checks = policy_checks(score, available, amount, profile, ctx, has_overdue)
     failed = next((c["code"] for c in checks if not c["passed"]), None)
     approved = failed is None
-    # confidence: distance of probability from the implicit decision boundary
-    confidence = round(min(1.0, abs(p_default - (900 - APPROVAL_SCORE_CUTOFF) / 600) * 2
-                           + 0.5), 3)
+    # confidence: distance from the cutoff, reaching 1 at 200 points either side
+    confidence = round(min(1.0, abs(score - APPROVAL_SCORE_CUTOFF) / 400 + 0.5), 3)
     return {
         "approved": approved,
         "credit_score": score,

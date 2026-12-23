@@ -6,7 +6,7 @@ A buy now, pay later decisioning prototype that lets a merchant send a checkout 
 
 FastAPI validates the checkout request and builds the model inputs. The feature layer uses Redis when configured. The model estimates risk, and a separate decision layer applies approval and offer rules. Every decision is stored with its reasons, and an approved offer can be turned into a repayment plan that is tracked until it is paid. The dashboard covers checkout, decision history, repayments, insights and model quality, and the load harness records observed latency.
 
-The separation between features, model scoring and decision policy makes it possible to inspect or change one stage independently. The bundled workflow is intended for development and demonstration. Synthetic-data and local benchmark results describe the demonstration configuration.
+The separation between features, model scoring and decision policy makes it possible to inspect or change one stage independently. The bundled workflow is intended for development and demonstration. The model is trained on real US borrowers, but customer histories in the app are generated, and local benchmark results describe the demonstration configuration.
 
 ## Quick start
 
@@ -16,7 +16,7 @@ Needs Python 3 and Node.js 20.19+ or 22.12+.
 ./start.sh --demo     # then open http://localhost:8000
 ```
 
-This installs dependencies, trains the model on first run, builds the dashboard and
+This installs dependencies, downloads the training data and trains the model on first run, builds the dashboard and
 serves everything from one port. `--demo` fills an empty history with made-up activity;
 leave it out to start blank. The steps below do the same things one at a time.
 
@@ -34,6 +34,7 @@ leave it out to start blank. The steps below do the same things one at a time.
 | `backend/app/decision.py` | Decision engine: score, limit, policy checks, dated repayment plan, reasons |
 | `backend/app/metrics.py` | Latency percentiles |
 | `ml/train.py` | Training pipeline: cleaning, feature engineering, imbalance handling, tuning, CV, model comparison |
+| `ml/fetch_data.py` | Downloads the training data |
 | `ml/artifacts/` | `model.joblib` + `metrics.json` (consumed by the API) |
 | `benchmarks/loadtest.py` | Async load test reporting avg/p50/p95/p99 |
 | `frontend/` | React (Vite + recharts) dashboard |
@@ -46,13 +47,18 @@ python3 -m venv .venv
 ./.venv/bin/pip install -r requirements.txt
 ```
 
-### 1. Dataset (optional but recommended)
+### 1. Dataset
 
-Download the Kaggle **Give Me Some Credit** dataset (requires a Kaggle account):
-https://www.kaggle.com/c/GiveMeSomeCredit/data — place `cs-training.csv` at
-`ml/data/cs-training.csv`. Without it, `train.py` falls back to a synthetic
-GMSC-like dataset so everything still runs (expect AUC ~0.65 synthetic vs
-~0.86 on the real data).
+```bash
+./.venv/bin/python ml/fetch_data.py
+```
+
+Saves the Kaggle **Give Me Some Credit** training data (150,000 US borrowers) to
+`ml/data/cs-training.csv`. Kaggle needs an account, so the script uses
+[OpenML's public copy](https://www.openml.org/d/46929) and checks its checksum. You can
+also place [Kaggle's own `cs-training.csv`](https://www.kaggle.com/c/GiveMeSomeCredit/data)
+there yourself. Without the file, `train.py` falls back to a synthetic dataset so
+everything still runs, but the resulting model is worse.
 
 ### 2. Train
 
@@ -61,7 +67,18 @@ GMSC-like dataset so everything still runs (expect AUC ~0.65 synthetic vs
 ```
 
 Compares tuned Logistic Regression vs Gradient Boosting (3-fold stratified CV,
-randomized search, balanced class weights) and exports the winner.
+randomized search, balanced class weights) and exports the winner. Gradient boosting
+is constrained so that more missed payments or higher utilization never lower the
+predicted risk, and more income never raises it.
+
+Results on 29,879 real borrowers held out from training:
+
+| Model | AUC |
+|---|---|
+| Previous model, trained on synthetic data | 0.824 |
+| Current model, trained on real data | 0.860 |
+
+The 0.648 previously reported was measured on synthetic data, so it is not comparable.
 
 ### 3. Redis (optional)
 
@@ -149,6 +166,11 @@ Interactive docs are at `/docs`.
 
 - Predicted probabilities are prior-corrected at serve time to undo the
   balanced-class-weight inflation before mapping to a 300–900 score.
+- The score follows the odds of default: 620 is a 20% chance (`CUTOFF_DEFAULT_RISK` in
+  `decision.py`) and every 50 points up halves the odds.
+- Incomes are in rupees but the training data is in 2011 US dollars, so they are divided
+  by 15 before scoring, which lines up the typical customer in each. This is an
+  assumption to replace once there is local repayment data.
 - Customer behavioural features are synthetic but deterministic per phone
   number. No bureau is contacted, and no money moves: "paid" is a record only.
 - Decision policy: score ≥ 620, nothing overdue, device risk ≤ 0.6, amount ≤ available
