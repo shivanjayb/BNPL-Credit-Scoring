@@ -10,6 +10,7 @@ tracked until paid and count against the customer's limit.
 
 from __future__ import annotations
 
+import gc
 import hmac
 import os
 import time
@@ -46,7 +47,12 @@ async def lifespan(app: FastAPI):
     print(f"[startup] model={scorer.model_metrics['production_model']} "
           f"cache_backend={cache.backend} "
           f"access_key={'required' if os.environ.get('BNPL_API_KEY') else 'off'}")
+    # The model and libraries stay loaded for good. Keep the garbage collector from
+    # rescanning them, which pauses every waiting request for about 60 ms.
+    gc.collect()
+    gc.freeze()
     yield
+    gc.unfreeze()
     await cache.close()
     store.close()
 
