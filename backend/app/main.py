@@ -64,7 +64,7 @@ def require_key(x_api_key: str | None = Header(default=None)) -> None:
         raise HTTPException(401, "Missing or incorrect access key.")
 
 
-app = FastAPI(title="BNPL Credit Scoring API", version="2.0.0", lifespan=lifespan)
+app = FastAPI(title="BNPL Credit Scoring API (demo)", version="2.0.0", lifespan=lifespan)
 _origins = [o.strip() for o in os.environ.get("BNPL_CORS_ORIGINS", "").split(",") if o.strip()]
 app.add_middleware(
     CORSMiddleware, allow_origins=_origins,
