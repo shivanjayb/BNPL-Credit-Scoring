@@ -87,7 +87,14 @@ small { font-size: 14px; color: var(--ink-3); font-weight: 400; }
 .rail li a:hover { color: #fff; }
 .rail li a[aria-current] { background: var(--cover-on); color: #fff; font-weight: 600; }
 .rail svg { width: 20px; height: 20px; flex: none; fill: none; stroke: currentColor; stroke-width: 2; }
-.shell > main { padding: 32px clamp(16px, 4vw, 56px) 72px; width: 100%; max-width: 1240px; }
+.shell main { padding: 32px clamp(16px, 4vw, 56px) 72px; width: 100%; max-width: 1240px; }
+
+.demo {
+  padding: 10px clamp(16px, 4vw, 56px); font-size: 15px; line-height: 1.4;
+  background: var(--sheet); color: var(--ink-2); border-bottom: 1px solid var(--line-2);
+}
+.demo b { color: var(--ink); }
+.gate .demo { padding: 10px 14px; border: 1px solid var(--line-2); border-radius: 6px; }
 
 /* controls */
 .primary, .quiet {
@@ -308,7 +315,7 @@ thead th { color: var(--ink-3); font-size: 15px; }
   .brand { display: none; }
   .rail ul { grid-auto-flow: column; grid-auto-columns: 1fr; gap: 0; }
   .rail li a { flex-direction: column; justify-content: center; gap: 2px; min-height: 58px; padding: 0; font-size: 13px; border-radius: 0; }
-  .shell > main { padding: 24px 16px 104px; }
+  .shell main { padding: 24px 16px 104px; }
   .wide-only { display: none; }
   .narrow-only { display: block !important; }
   .rows :is(th, td) { padding: 10px 8px; }

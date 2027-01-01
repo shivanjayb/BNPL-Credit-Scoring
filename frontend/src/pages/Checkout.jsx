@@ -96,8 +96,7 @@ export default function Checkout({ cutoff, draft, setDraft }) {
             ))}
           </div>
         </div>
-        <p className="muted disclosure">Demo data. Income, credit history and device signals are
-          generated from the phone number. No credit bureau is contacted.</p>
+        <p className="muted disclosure">Income, credit history and device signals are generated from the phone number. No credit bureau is contacted.</p>
       </form>
 
       <div ref={resultRef} className={`result${busy ? ' stale' : ''}`} aria-live="polite">

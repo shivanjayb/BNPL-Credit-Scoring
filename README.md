@@ -1,5 +1,8 @@
 # BNPL Credit Scoring
 
+> **Demo only.** Customer histories are made up, no credit bureau is contacted and no money
+> moves. Do not use it to approve or decline real people, or enter real customers' phone numbers.
+
 A buy now, pay later decisioning prototype that lets a merchant send a checkout application to an API and receive a decision with an explanation and, where applicable, a limit and repayment schedule.
 
 ## How it works

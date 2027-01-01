@@ -28,6 +28,13 @@ function useRoute() {
   return route
 }
 
+function DemoNotice() {
+  return (
+    <p className="demo" role="note"><b>Demo only.</b> Customer histories are made up and no money
+      moves. Do not enter a real customer's phone number.</p>
+  )
+}
+
 function KeyPrompt({ onSaved }) {
   return (
     <main className="gate">
@@ -36,6 +43,7 @@ function KeyPrompt({ onSaved }) {
         const key = new FormData(e.currentTarget).get('key').trim()
         if (key) { saveKey(key); onSaved() }
       }}>
+        <DemoNotice />
         <h1>Enter your access key</h1>
         <p className="muted">This API is protected. The key was missing or not accepted.</p>
         <div className="field">
@@ -79,7 +87,7 @@ export default function App() {
 
   useEffect(() => {
     const name = NAV.find(([p]) => p === page)?.[1]
-    document.title = name ? `${name} | BNPL Credit Scoring` : 'BNPL Credit Scoring'
+    document.title = name ? `${name} | BNPL Credit Scoring demo` : 'BNPL Credit Scoring demo'
   }, [page])
 
   if (needKey) return <KeyPrompt onSaved={() => setNeedKey(false)} />
@@ -98,11 +106,14 @@ export default function App() {
           ))}
         </ul>
       </nav>
-      <main id="main" tabIndex={-1}>
-        <Suspense fallback={<Loading />}>
-          <Pages page={page} id={id} draft={draft} setDraft={setDraft} />
-        </Suspense>
-      </main>
+      <div>
+        <DemoNotice />
+        <main id="main" tabIndex={-1}>
+          <Suspense fallback={<Loading />}>
+            <Pages page={page} id={id} draft={draft} setDraft={setDraft} />
+          </Suspense>
+        </main>
+      </div>
     </div>
   )
 }
