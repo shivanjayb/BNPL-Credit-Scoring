@@ -13,6 +13,11 @@ import math
 import re
 from datetime import datetime, timezone, timedelta
 
+# The model learned from US borrowers, with income in dollars a month. This puts the
+# typical customer here (about Rs.80,000) at the typical income there (about $5,400);
+# unconverted rupees would make everyone look rich and income would stop mattering.
+RUPEES_PER_MODEL_DOLLAR = 15
+
 IST = timezone(timedelta(hours=5, minutes=30))
 
 MODEL_FEATURES = [
@@ -119,7 +124,7 @@ def to_model_vector(profile: dict, ctx: dict) -> list[float]:
 
     Order must match MODEL_FEATURES / the training FEATURES list.
     """
-    income = profile["monthly_income"]
+    income = profile["monthly_income"] / RUPEES_PER_MODEL_DOLLAR
     util = profile["credit_utilization"]
     missed = profile["missed_payments"]
     late_30 = min(missed, 4)

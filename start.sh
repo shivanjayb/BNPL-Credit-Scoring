@@ -7,7 +7,11 @@ cd "$(dirname "$0")"
 
 [ -d .venv ] || python3 -m venv .venv
 .venv/bin/pip install -q --disable-pip-version-check -r requirements.txt
-[ -f ml/artifacts/model.joblib ] || PYTHONWARNINGS=ignore .venv/bin/python ml/train.py
+# metrics.json is in git and model.joblib is not, so newer metrics mean a stale model
+if [ ! ml/artifacts/model.joblib -nt ml/artifacts/metrics.json ]; then
+  .venv/bin/python ml/fetch_data.py || echo "Training on synthetic data instead."
+  PYTHONWARNINGS=ignore .venv/bin/python ml/train.py
+fi
 (cd frontend && npm install --no-audit --no-fund --loglevel=error && npm run build)
 if [ "${1:-}" = "--demo" ]; then
   .venv/bin/python -m backend.app.seed || echo "Keeping the existing history."

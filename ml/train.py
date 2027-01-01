@@ -59,9 +59,14 @@ RAW_COLS = [
 def load_data() -> tuple[pd.DataFrame, str]:
     if DATA_PATH.exists():
         df = pd.read_csv(DATA_PATH, index_col=0)
+        missing = {"SeriousDlqin2yrs", *RAW_COLS} - set(df.columns)
+        if missing or df["SeriousDlqin2yrs"].isna().any():
+            # cs-test.csv has the same columns but no answers to learn from
+            raise SystemExit(f"{DATA_PATH} is not the labelled cs-training.csv"
+                             + (f" (missing {sorted(missing)})" if missing else ""))
         return df, "kaggle:give-me-some-credit"
     print(f"[warn] {DATA_PATH} not found - generating synthetic GMSC-like data.")
-    print("       Download the real dataset from kaggle.com/c/GiveMeSomeCredit")
+    print("       Get the real dataset with: python ml/fetch_data.py")
     return synthesize_gmsc(n=60_000), "synthetic-gmsc-fallback"
 
 
@@ -117,26 +122,38 @@ def synthesize_gmsc(n: int) -> pd.DataFrame:
     )
 
 
-def clean(df: pd.DataFrame) -> pd.DataFrame:
+PAST_DUE_COLS = [
+    "NumberOfTime30-59DaysPastDueNotWorse",
+    "NumberOfTime60-89DaysPastDueNotWorse",
+    "NumberOfTimes90DaysLate",
+]
+
+
+def fit_cleaning(train: pd.DataFrame) -> dict:
+    """Fill-in values and caps, learned from training rows only so the
+    held-out rows cannot influence them."""
+    return {
+        "past_due_max": {c: train.loc[train[c] < 90, c].max() for c in PAST_DUE_COLS},
+        "median_income": train["MonthlyIncome"].median(),
+        "debt_ratio_cap": train["DebtRatio"].quantile(0.975),
+    }
+
+
+def clean(df: pd.DataFrame, fitted: dict) -> pd.DataFrame:
     df = df.copy()
     # 96/98 in past-due columns are data-entry sentinels, not real counts
-    for col in [
-        "NumberOfTime30-59DaysPastDueNotWorse",
-        "NumberOfTime60-89DaysPastDueNotWorse",
-        "NumberOfTimes90DaysLate",
-    ]:
-        df.loc[df[col] >= 90, col] = df.loc[df[col] < 90, col].max()
+    for col, highest in fitted["past_due_max"].items():
+        df.loc[df[col] >= 90, col] = highest
     # utilization is a ratio; >10 is junk (values in the thousands exist)
     df["RevolvingUtilizationOfUnsecuredLines"] = df[
         "RevolvingUtilizationOfUnsecuredLines"
     ].clip(upper=10)
-    df = df[df["age"] >= 18]
     # missing values: median income, zero dependents
     df["IncomeMissing"] = df["MonthlyIncome"].isna().astype(int)
-    df["MonthlyIncome"] = df["MonthlyIncome"].fillna(df["MonthlyIncome"].median())
+    df["MonthlyIncome"] = df["MonthlyIncome"].fillna(fitted["median_income"])
     df["NumberOfDependents"] = df["NumberOfDependents"].fillna(0)
     # debt ratio is absolute debt when income is missing -> cap
-    df["DebtRatio"] = df["DebtRatio"].clip(upper=df["DebtRatio"].quantile(0.975))
+    df["DebtRatio"] = df["DebtRatio"].clip(upper=fitted["debt_ratio_cap"])
     return df
 
 
@@ -164,6 +181,19 @@ FEATURES = RAW_COLS + [
     "CreditLinesPerAge",
     "MonthlyDebt",
 ]
+
+
+# Directions a credit score must respect: more missed payments or utilization can
+# never lower the predicted risk, and more income can never raise it.
+MONOTONIC = {
+    "RevolvingUtilizationOfUnsecuredLines": 1,
+    **{c: 1 for c in PAST_DUE_COLS},
+    "TotalPastDue": 1,
+    "HasPastDue": 1,
+    "MonthlyIncome": -1,
+    "LogIncome": -1,
+    "IncomePerDependent": -1,
+}
 
 
 def evaluate(name, model, X_test, y_test) -> dict:
@@ -194,11 +224,16 @@ def main() -> None:
     print(f"[data] {len(df):,} rows from {source}, default rate "
           f"{df['SeriousDlqin2yrs'].mean():.2%}")
 
-    df = engineer(clean(df))
-    X, y = df[FEATURES], df["SeriousDlqin2yrs"]
-    X_train, X_test, y_train, y_test = train_test_split(
-        X, y, test_size=0.2, stratify=y, random_state=RANDOM_STATE
+    # exact copies could land on both sides of the split and flatter the results
+    df = df.drop_duplicates()
+    df = df[df["age"] >= 18]
+    y = df["SeriousDlqin2yrs"]
+    train, test, y_train, y_test = train_test_split(
+        df, y, test_size=0.2, stratify=y, random_state=RANDOM_STATE
     )
+    fitted = fit_cleaning(train)
+    X_train = engineer(clean(train, fitted))[FEATURES]
+    X_test = engineer(clean(test, fitted))[FEATURES]
     cv = StratifiedKFold(n_splits=3, shuffle=True, random_state=RANDOM_STATE)
 
     # --- Logistic Regression (class_weight handles imbalance) ---
@@ -217,7 +252,8 @@ def main() -> None:
     # --- Gradient Boosting (histogram-based, fast inference) ---
     neg, pos = np.bincount(y_train)
     gb = HistGradientBoostingClassifier(
-        random_state=RANDOM_STATE, class_weight={0: 1.0, 1: neg / pos}
+        random_state=RANDOM_STATE, class_weight={0: 1.0, 1: neg / pos},
+        monotonic_cst=MONOTONIC,
     )
     gb_search = RandomizedSearchCV(
         gb,
@@ -247,9 +283,9 @@ def main() -> None:
     print(f"[select] production model: {best['name']} (AUC {best['roc_auc']})")
 
     print("[eval] computing permutation feature importance...")
+    sample = X_test.sample(min(4000, len(X_test)), random_state=RANDOM_STATE)
     perm = permutation_importance(
-        best_model, X_test.sample(4000, random_state=RANDOM_STATE),
-        y_test.loc[X_test.sample(4000, random_state=RANDOM_STATE).index],
+        best_model, sample, y_test.loc[sample.index],
         n_repeats=5, random_state=RANDOM_STATE, scoring="roc_auc", n_jobs=-1,
     )
     importance = sorted(
@@ -258,7 +294,6 @@ def main() -> None:
         key=lambda d: -d["importance"],
     )
 
-    joblib.dump(best_model, ARTIFACT_DIR / "model.joblib")
     (ARTIFACT_DIR / "metrics.json").write_text(json.dumps({
         "data_source": source,
         "n_rows": int(len(df)),
@@ -274,6 +309,8 @@ def main() -> None:
         "models": results,
         "feature_importance": importance,
     }, indent=2))
+    # written last: start.sh retrains when the model is older than its metrics
+    joblib.dump(best_model, ARTIFACT_DIR / "model.joblib")
     print(f"[done] artifacts written to {ARTIFACT_DIR}")
 
 
