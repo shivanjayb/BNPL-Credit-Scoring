@@ -5,6 +5,27 @@
 
 A buy now, pay later decisioning prototype that lets a merchant send a checkout application to an API and receive a decision with an explanation and, where applicable, a limit and repayment schedule.
 
+<table>
+  <tr>
+    <td width="50%"><img src="docs/images/approved.jpg" alt="Phone showing a purchase of ₹2,400 approved with a credit score of 835, payment due in 15 days and a ₹9,600 credit limit. Demo app with sample data."></td>
+    <td width="50%"><img src="docs/images/insights-and-repayments.jpg" alt="Two phones. One shows Insights with a chart of approved and declined checks per day. The other shows Repayments with overdue, on track and paid off plans. Both carry a demo notice."></td>
+  </tr>
+  <tr>
+    <td>An approved checkout: score, repayment date and credit limit</td>
+    <td>Insights and repayments</td>
+  </tr>
+  <tr>
+    <td><img src="docs/images/declined.jpg" alt="Close-up of a declined ₹2,400 purchase. The score is 607, below the 620 needed, because of high credit utilization and one missed payment."></td>
+    <td><img src="docs/images/score-factors.jpg" alt="Close-up of What moved the score: credit utilization cost 68 points and a missed payment cost 54."></td>
+  </tr>
+  <tr>
+    <td>A decline, with the reason</td>
+    <td>What moved the score</td>
+  </tr>
+</table>
+
+All customers and figures shown are made-up sample data. See the [release notes](CHANGELOG.md) for what changed in version 2.0.0.
+
 ## How it works
 
 FastAPI validates the checkout request and builds the model inputs. The feature layer uses Redis when configured. The model estimates risk, and a separate decision layer applies approval and offer rules. Every decision is stored with its reasons, and an approved offer can be turned into a repayment plan that is tracked until it is paid. The dashboard covers checkout, decision history, repayments, insights and model quality, and the load harness records observed latency.
@@ -42,6 +63,8 @@ leave it out to start blank. The steps below do the same things one at a time.
 | `benchmarks/loadtest.py` | Async load test reporting avg/p50/p95/p99 |
 | `frontend/` | React (Vite + recharts) dashboard |
 | `tests/` | API and decision tests |
+| `docs/images/` | Screenshots used in this README |
+| `CHANGELOG.md` | Release notes |
 
 ## Setup
 
