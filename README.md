@@ -125,11 +125,17 @@ Each request is stored as a decision, so point the API at a throwaway database
 ./.venv/bin/python benchmarks/loadtest.py --requests 3000 --concurrency 20
 ```
 
-The project’s previously recorded local benchmark used an M-series Mac, a single Uvicorn worker and an in-memory cache:
-p50 ≈ 36ms · p95 ≈ 44ms · p99 ≈ 53ms end-to-end at ~540 req/s — passing both
-the <100ms target and the <80ms stretch goal. That run predates stored decisions and
-score explanations, which add work to each request, so re-run it for current numbers. Server-side processing is ~1-2ms
-per request; the rest is client-side queueing at high concurrency.
+Results on a 4-core Linux machine, with one Uvicorn worker and the load test on the same
+machine. The target is p99 under 100 ms.
+
+| Profile cache | p50 | p99 | Throughput |
+|---|---|---|---|
+| In-memory (5 runs) | 31-33 ms | 59-63 ms | 565-612 req/s |
+| Redis (3 runs) | 39 ms | 50-51 ms | about 510 req/s |
+
+With the in-memory cache, the server spends about 1 ms on each check; the rest is waiting
+in line behind other requests. More simultaneous requests therefore mean longer waits: with
+the in-memory cache, p99 was 96-101 ms at `--concurrency 30` and over the target at 40.
 
 ## Configuration
 

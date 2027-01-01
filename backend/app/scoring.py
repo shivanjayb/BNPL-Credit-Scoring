@@ -14,6 +14,7 @@ from pathlib import Path
 
 import joblib
 import numpy as np
+from threadpoolctl import ThreadpoolController
 
 from .decision import decide, probability_to_score
 from .features import (
@@ -64,11 +65,16 @@ class Scorer:
         dr = self.model_metrics["default_rate"]
         self.imbalance_ratio = (1 - dr) / dr
         self.typical = typical_profile()
+        # Must follow joblib.load, which is what loads the OpenMP library.
+        self.openmp = ThreadpoolController().select(user_api="openmp")
         # warm up: first sklearn predict allocates lazily and would spike p99
         self.predict([[0.0] * len(self.model_metrics["features"])])
 
     def predict(self, vectors: list[list[float]]) -> np.ndarray:
-        raw = self.model.predict_proba(np.asarray(vectors))[:, 1]
+        # A request is only a few rows. Splitting them across every core costs more
+        # than it saves and stalls whenever another process is using a core.
+        with self.openmp.limit(limits=1):
+            raw = self.model.predict_proba(np.asarray(vectors))[:, 1]
         return raw / (raw + self.imbalance_ratio * (1 - raw))
 
     def assess(self, profile: dict, ctx: dict) -> tuple[float, list[dict]]:
