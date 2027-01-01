@@ -4,23 +4,40 @@ A buy now, pay later decisioning prototype that lets a merchant send a checkout 
 
 ## How it works
 
-FastAPI validates the checkout request and builds the model inputs. The feature layer uses Redis when configured. The model estimates risk, and a separate decision layer applies approval and offer rules. The dashboard exercises the API and the load harness records observed latency.
+FastAPI validates the checkout request and builds the model inputs. The feature layer uses Redis when configured. The model estimates risk, and a separate decision layer applies approval and offer rules. Every decision is stored with its reasons, and an approved offer can be turned into a repayment plan that is tracked until it is paid. The dashboard covers checkout, decision history, repayments, insights and model quality, and the load harness records observed latency.
 
 The separation between features, model scoring and decision policy makes it possible to inspect or change one stage independently. The bundled workflow is intended for development and demonstration. Synthetic-data and local benchmark results describe the demonstration configuration.
+
+## Quick start
+
+Needs Python 3 and Node.js 20.19+ or 22.12+.
+
+```bash
+./start.sh --demo     # then open http://localhost:8000
+```
+
+This installs dependencies, trains the model on first run, builds the dashboard and
+serves everything from one port. `--demo` fills an empty history with made-up activity;
+leave it out to start blank. The steps below do the same things one at a time.
 
 ## Layout
 
 | Path | What it is |
 |---|---|
-| `backend/app/main.py` | FastAPI app — `/score` hot path + `/admin/*` analytics endpoints |
+| `start.sh` | Sets up and runs everything |
+| `backend/app/main.py` | FastAPI app: scoring, history, loans and analytics endpoints; serves the built dashboard |
+| `backend/app/scoring.py` | Model inference and per-factor score explanations |
+| `backend/app/store.py` | SQLite storage for decisions, loans and instalments, plus analytics queries |
+| `backend/app/seed.py` | Demo data: `python -m backend.app.seed` |
 | `backend/app/features.py` | Feature engineering layer (deterministic per-phone profiles) |
 | `backend/app/cache.py` | Redis cache (connection-pooled) with in-memory fallback |
-| `backend/app/decision.py` | Decision engine: score, limit, repayment plan, reasons |
-| `backend/app/metrics.py` | Latency percentiles, approval counters, score histogram |
+| `backend/app/decision.py` | Decision engine: score, limit, policy checks, dated repayment plan, reasons |
+| `backend/app/metrics.py` | Latency percentiles |
 | `ml/train.py` | Training pipeline: cleaning, feature engineering, imbalance handling, tuning, CV, model comparison |
 | `ml/artifacts/` | `model.joblib` + `metrics.json` (consumed by the API) |
 | `benchmarks/loadtest.py` | Async load test reporting avg/p50/p95/p99 |
-| `frontend/` | React (Vite + recharts) admin dashboard |
+| `frontend/` | React (Vite + recharts) dashboard |
+| `tests/` | API and decision tests |
 
 ## Setup
 
@@ -72,7 +89,20 @@ curl -X POST localhost:8000/score -H 'Content-Type: application/json' \
 cd frontend && npm install && npm run dev   # http://localhost:5173
 ```
 
-### 6. Benchmark
+For development with hot reload. `npm run build` instead makes the API serve the
+dashboard itself (restart the API after the first build).
+
+### 6. Tests
+
+```bash
+./.venv/bin/pip install -r requirements-dev.txt
+./.venv/bin/python -m pytest
+```
+
+### 7. Benchmark
+
+Each request is stored as a decision, so point the API at a throwaway database
+(`BNPL_DB_PATH=/tmp/bench.db`) first.
 
 ```bash
 ./.venv/bin/python benchmarks/loadtest.py --requests 3000 --concurrency 20
@@ -80,25 +110,51 @@ cd frontend && npm install && npm run dev   # http://localhost:5173
 
 The project’s previously recorded local benchmark used an M-series Mac, a single Uvicorn worker and an in-memory cache:
 p50 ≈ 36ms · p95 ≈ 44ms · p99 ≈ 53ms end-to-end at ~540 req/s — passing both
-the <100ms target and the <80ms stretch goal. Server-side processing is ~1-2ms
+the <100ms target and the <80ms stretch goal. That run predates stored decisions and
+score explanations, which add work to each request, so re-run it for current numbers. Server-side processing is ~1-2ms
 per request; the rest is client-side queueing at high concurrency.
+
+## Configuration
+
+| Variable | Default | Purpose |
+|---|---|---|
+| `BNPL_API_KEY` | unset | When set, every endpoint except `/health` needs it in `X-API-Key`; the dashboard asks for it |
+| `BNPL_DB_PATH` | `data/bnpl.db` | SQLite file |
+| `REDIS_URL` | `redis://localhost:6379/0` | Profile cache |
+| `BNPL_CORS_ORIGINS` | unset | Comma-separated extra origins; localhost is always allowed |
+
+Set `BNPL_API_KEY` before exposing the API beyond your own machine. It is one shared key,
+not per-user accounts.
 
 ## API
 
+Interactive docs are at `/docs`.
+
 | Endpoint | Purpose |
 |---|---|
-| `POST /score` | Credit decision (decision, score, limit, repayment plan, confidence, reason) |
+| `POST /score` | Credit decision: score, limit, dated repayment plan, policy checks, score factors |
+| `GET /decisions` | History. `q` = full phone number or last 4 digits, `status` = approved / declined |
+| `GET /decisions/{id}` | One decision in full |
+| `POST /decisions/{id}/accept` | Start the repayment plan for an approved offer (valid 24 hours) |
+| `GET /loans`, `GET /loans/{id}` | Repayment plans. `status` = active / overdue / paid |
+| `POST /loans/{id}/installments/{seq}/pay` | Record an instalment as paid, in order |
+| `GET /policy` | Approval thresholds |
 | `GET /health` | Liveness + cache backend + model name |
-| `GET /admin/stats` | Traffic, approval/decline rates, averages, daily traffic |
+| `GET /admin/stats` | Traffic, approval rates, averages, decline reasons (`days` = 1 to 90) |
+| `GET /admin/distribution` | Score histogram, risk categories, approval split (`days` as above) |
 | `GET /admin/model` | ROC curve, AUC/precision/recall/F1, confusion matrix, feature importance |
-| `GET /admin/distribution` | Score histogram, risk categories, approval split |
-| `GET /admin/performance` | avg/p50/p95/p99 latency, cache hit ratio, req/s |
+| `GET /admin/performance` | avg/p50/p95/p99 latency, cache hit ratio, req/s since start |
 
 ## Notes
 
 - Predicted probabilities are prior-corrected at serve time to undo the
   balanced-class-weight inflation before mapping to a 300–900 score.
 - Customer behavioural features are synthetic but deterministic per phone
-  number, so repeat lookups are cache-coherent.
-- Decision policy: score ≥ 620, amount ≤ limit, amount ≤ 50% of monthly
-  income, device risk ≤ 0.6; limits capped at ₹10,000 (LazyPay-style).
+  number. No bureau is contacted, and no money moves: "paid" is a record only.
+- Decision policy: score ≥ 620, nothing overdue, device risk ≤ 0.6, amount ≤ available
+  limit, amount ≤ 50% of monthly income. Limits are capped at ₹10,000, and what a
+  customer still owes comes off their available limit.
+- Score factors show how the score would differ if one input were typical, changed one
+  at a time, so they do not add up to the score.
+- Phone numbers are not stored. Rows keep the last four digits and an unsalted hash,
+  which groups a customer's activity but is not strong anonymisation.

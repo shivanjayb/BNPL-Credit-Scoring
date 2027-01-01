@@ -10,6 +10,7 @@ from __future__ import annotations
 
 import hashlib
 import math
+import re
 from datetime import datetime, timezone, timedelta
 
 IST = timezone(timedelta(hours=5, minutes=30))
@@ -33,6 +34,27 @@ MODEL_FEATURES = [
     "CreditLinesPerAge",
     "MonthlyDebt",
 ]
+
+
+def normalize_phone(raw: str) -> str:
+    """Digits only, with India's +91 / 0 prefix dropped.
+
+    "+91 98765 43210", "09876543210" and "9876543210" are the same customer.
+    """
+    digits = re.sub(r"[\s\-()]", "", raw).removeprefix("+")
+    if not (digits.isascii() and digits.isdigit()):
+        raise ValueError("phone_number must contain only digits")
+    if len(digits) == 12 and digits.startswith("91"):
+        digits = digits[2:]
+    elif len(digits) == 11 and digits.startswith("0"):
+        digits = digits[1:]
+    if not 10 <= len(digits) <= 15:
+        raise ValueError("phone_number must have 10 to 15 digits")
+    return digits
+
+
+def hash_phone(phone: str) -> str:
+    return hashlib.sha256(phone.encode()).hexdigest()[:16]
 
 
 def _hash_floats(seed: str, n: int) -> list[float]:
@@ -62,7 +84,7 @@ def build_customer_profile(phone: str) -> dict:
     dependents = int(u[10] * 4)
     account_age_days = int(30 + u[11] * 1400)
     return {
-        "phone_hash": hashlib.sha256(phone.encode()).hexdigest()[:16],
+        "phone_hash": hash_phone(phone),
         "past_transaction_count": txn_count,
         "avg_order_value": avg_order_value,
         "repayment_on_time_ratio": on_time_ratio,
@@ -77,9 +99,8 @@ def build_customer_profile(phone: str) -> dict:
     }
 
 
-def contextual_features(purchase_amount: float, profile: dict) -> dict:
+def contextual_features(purchase_amount: float, profile: dict, now: datetime) -> dict:
     """Request-time behavioural signals."""
-    now = datetime.now(IST)
     hour = now.hour
     return {
         "hour_of_day": hour,
